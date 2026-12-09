@@ -1,0 +1,52 @@
+@startuml deployment
+' Диаграмма развёртывания системы «Трекер финансов» (рисунок Г.1 отчёта ЛР6)
+' SDD: представления VIEW-PHY, VIEW-DPL, VIEW-RES; REQ-INST-001, REQ-SEC-008; ADR-001, ADR-002, ADR-004
+
+skinparam monochrome true
+skinparam shadowing false
+skinparam defaultFontName "Times New Roman"
+skinparam BackgroundColor white
+skinparam linetype ortho
+left to right direction
+
+node "Настольный ПК" <<device>> as pc {
+  node "JVM 21 / JavaFX 21" <<executionEnvironment>> as jre {
+    artifact "finance-tracker-desktop.jar" as desktopjar
+  }
+}
+
+node "Смартфон пользователя" <<device>> as mobile {
+  node "Android / iOS" <<executionEnvironment>> as mobileos {
+    artifact "finance-tracker.apk / .ipa" as mobilepkg
+  }
+}
+
+node "Сервер приложения" <<device>> as server {
+  node "Java 17 / Spring Boot 3" <<executionEnvironment>> as boot {
+    artifact "finance-tracker-backend.jar" as jar {
+      folder "BOOT-INF/classes" as classes {
+        artifact "Классы приложения\n(api, core, push)" as appclasses
+        artifact "Миграции и контракты\n(Flyway SQL, contracts.jar)" as migrations
+      }
+      folder "BOOT-INF/lib" as lib {
+        artifact "Spring Boot 3 / JPA / JWT" <<library>> as springlib
+        artifact "Драйвер PostgreSQL JDBC" <<library>> as pgdriver
+      }
+    }
+  }
+}
+
+node "Сервер базы данных" <<device>> as dbserver {
+  node "PostgreSQL 16" <<executionEnvironment>> as pg {
+    artifact "Схема базы financetracker" as schema
+  }
+}
+
+component "FinanceTrackerBackend" <<subsystem>> as c_backend
+
+pc -- server : HTTPS
+mobile -- server : HTTPS
+server -- dbserver : JDBC
+jar ..> c_backend : <<manifest>>
+
+@enduml

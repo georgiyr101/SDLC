@@ -1,0 +1,268 @@
+@startuml class-diagram
+' Единая диаграмма классов системы «Трекер финансов» (рисунок Б.1 отчёта ЛР6)
+' SDD: представления VIEW-LOG, VIEW-INF, VIEW-SEQ, VIEW-STAT; ADR-002, ADR-003, ADR-004
+
+skinparam monochrome true
+skinparam classAttributeIconSize 0
+skinparam shadowing false
+skinparam defaultFontName "Times New Roman"
+skinparam BackgroundColor white
+skinparam linetype ortho
+
+class AuthController {
+  - authService : AuthService
+  + register(dto : RegisterDto) : AuthResponse
+  + login(dto : LoginDto) : AuthResponse
+  + refresh(token : String) : AuthResponse
+}
+
+class TransactionController {
+  - txService : TransactionService
+  - queryService : ReportQueryService
+  + createTransaction(dto : CreateTransactionDto, user : CurrentUser) : TransactionDto
+  + createTransfer(dto : TransferDto, user : CurrentUser) : void
+  + deleteTransaction(id : Long, user : CurrentUser) : void
+}
+
+class ReportQueryService {
+  - transactions : TransactionRepository
+  - budgets : MonthlyBudgetRepository
+  + getTransactions(filter : TxFilter, userId : Long) : List<TransactionDto>
+  + getCategoryBreakdown(from : LocalDate, to : LocalDate, userId : Long) : List<CategoryShareDto>
+  + exportCsv(filter : TxFilter, userId : Long) : byte[]
+}
+
+class BudgetController {
+  - budgetService : BudgetLimitService
+  - recurringService : RecurringPaymentService
+  + setMonthlyLimit(userId : Long, month : YearMonth, pct : BigDecimal) : BudgetStatusDto
+  + disableMonthlyLimit(userId : Long, month : YearMonth) : void
+  + createSchedule(userId : Long, dto : RecurringDto) : RecurringPayment
+}
+
+class AuthService {
+  - users : UserRepository
+  + registerUser(dto : RegisterDto) : AppUser
+  + authenticate(email : String, password : String) : AuthTokens
+  + verifyQuickPin(userId : Long, pin : String) : boolean
+}
+
+class TransactionService {
+  - transactions : TransactionRepository
+  - auth : AuthService
+  - categorizer : CategoryMatcher
+  - budgets : BudgetLimitService
+  + createTransaction(userId : Long, dto : CreateTransactionDto) : TransactionDto
+  + transferBetweenAccounts(userId : Long, dto : TransferDto) : void
+  + deleteTransaction(userId : Long, txId : Long) : void
+}
+
+class CategoryMatcher {
+  - categories : CategoryRepository
+  + createCategory(userId : Long, dto : CategoryDto) : Category
+  + archiveCategory(userId : Long, categoryId : Long) : void
+  + matchCategory(userId : Long, desc : String, kind : TransactionKind) : Category
+}
+
+class BudgetLimitService {
+  - transactions : TransactionRepository
+  - policy : BudgetPolicy
+  - notifier : BudgetNotificationService
+  + registerIncomeAndSetLimit(userId : Long, month : YearMonth, pct : BigDecimal) : BudgetStatusDto
+  + recalculateBudget(userId : Long, month : YearMonth) : BudgetStatusDto
+  + disableMonthlyLimit(userId : Long, month : YearMonth) : void
+}
+
+class BudgetNotificationService {
+  - sender : PushGateway
+  + notifyThreshold(userId : Long, month : YearMonth, status : BudgetStatus, pct : BigDecimal) : void
+  + markDelivered(notificationId : Long, now : Instant) : void
+}
+
+class UserRepository {
+  - db : DataSource
+  + findByEmail(email : String) : Optional<AppUser>
+  + findById(id : Long) : Optional<AppUser>
+  + save(user : AppUser) : AppUser
+}
+
+class TransactionRepository {
+  - db : DataSource
+  + findActiveAccountForUpdate(accountId : Long, userId : Long) : Optional<Account>
+  + save(tx : Transaction, newBalance : BigDecimal) : Transaction
+  + sumIncomeByMonth(userId : Long, month : YearMonth) : BigDecimal
+  + sumExpenseByMonth(userId : Long, month : YearMonth) : BigDecimal
+}
+
+class CategoryRepository {
+  - db : DataSource
+  + findAvailableByUser(userId : Long) : List<Category>
+  + findActiveRules(userId : Long) : List<CategoryRule>
+  + save(category : Category) : Category
+}
+
+class BudgetPolicy {
+  - clock : Clock
+  + calculateAbsoluteLimit(totalIncome : BigDecimal, limitPercent : BigDecimal) : BigDecimal
+  + evaluate(budget : MonthlyBudget, income : BigDecimal, expense : BigDecimal) : BudgetStatus
+  + shouldNotify(prev : BudgetStatus, next : BudgetStatus) : boolean
+}
+
+interface PushGateway <<interface>> {
+  + send(userId : Long, title : String, text : String) : boolean
+}
+
+class AppUser {
+  - id : Long
+  - email : String
+  - passwordHash : String
+  - pinCodeHash : String [0..1]
+  - biometricEnabled : boolean
+  - consentGiven : boolean
+  - createdAt : Instant
+  + verifyPassword(raw : String) : boolean
+  + enableQuickAuth(pinHash : String, bio : boolean) : void
+}
+
+class Transaction {
+  - id : Long
+  - userId : Long
+  - accountId : Long
+  - targetAccountId : Long [0..1]
+  - categoryId : Long [0..1]
+  - amount : BigDecimal
+  - kind : TransactionKind
+  - date : LocalDate
+  - description : String [0..1]
+  - version : long
+  + isExpense() : boolean
+  + isIncome() : boolean
+  + isTransfer() : boolean
+}
+
+class Category {
+  - id : Long
+  - userId : Long [0..1]
+  - name : String
+  - kind : TransactionKind
+  - iconName : String
+  - systemDefault : boolean
+  - archived : boolean
+  + isSystem() : boolean
+  + archive() : void
+}
+
+class MonthlyBudget {
+  - id : Long
+  - userId : Long
+  - yearMonth : YearMonth
+  - limitPercent : BigDecimal
+  - lastNotifiedStatus : BudgetStatus
+  - active : boolean
+  + calculateLimit(totalIncome : BigDecimal) : BigDecimal
+  + updatePercent(percent : BigDecimal) : void
+  + disable() : void
+  + markNotified(status : BudgetStatus) : void
+}
+
+class FcmApnsPushSender {
+  - fcmEndpoint : String
+  - apnsKeyId : String
+  + send(userId : Long, title : String, text : String) : boolean
+}
+
+class RecurringPaymentService {
+  - transactions : TransactionService
+  + executeDuePayments(today : LocalDate) : void
+  + deactivate(ruleId : Long, userId : Long) : void
+}
+
+class Account {
+  - id : Long
+  - userId : Long
+  - name : String
+  - kind : AccountKind
+  - currency : Currency
+  - initialBalance : BigDecimal
+  - currentBalance : BigDecimal
+  - archived : boolean
+  - version : long
+  + applyDelta(delta : BigDecimal) : void
+  + archive() : void
+  + isActive() : boolean
+}
+
+class CategoryRule {
+  - id : Long
+  - userId : Long
+  - categoryId : Long
+  - keyword : String
+  - priority : int
+  + matches(description : String) : boolean
+}
+
+class RecurringPayment {
+  - id : Long
+  - userId : Long
+  - accountId : Long
+  - categoryId : Long [0..1]
+  - amount : BigDecimal
+  - periodType : PeriodType
+  - dayOfMonth : int [0..1]
+  - lastExecutedDate : LocalDate [0..1]
+  - active : boolean
+  + isDueOn(today : LocalDate) : boolean
+  + markExecuted(date : LocalDate) : void
+}
+
+class Notification {
+  - id : Long
+  - userId : Long
+  - budgetId : Long [0..1]
+  - kind : NotificationKind
+  - title : String
+  - text : String
+  - createdAt : Instant
+  - deliveredAt : Instant [0..1]
+  + markDelivered(now : Instant) : void
+}
+
+AuthController ..> AuthService
+TransactionController ..> TransactionService
+TransactionController ..> ReportQueryService
+BudgetController ..> BudgetLimitService
+BudgetController ..> RecurringPaymentService
+
+AuthService ..> UserRepository
+TransactionService ..> AuthService
+TransactionService ..> TransactionRepository
+TransactionService ..> CategoryMatcher
+TransactionService ..> BudgetLimitService
+ReportQueryService ..> TransactionRepository
+CategoryMatcher ..> CategoryRepository
+BudgetLimitService ..> TransactionRepository
+BudgetLimitService ..> BudgetPolicy
+BudgetLimitService ..> BudgetNotificationService
+BudgetNotificationService ..> PushGateway
+BudgetNotificationService ..> Notification
+RecurringPaymentService ..> TransactionService
+RecurringPaymentService ..> RecurringPayment
+
+UserRepository ..> AppUser
+TransactionRepository ..> Transaction
+TransactionRepository ..> Account
+CategoryRepository ..> Category
+CategoryRepository ..> CategoryRule
+BudgetPolicy ..> MonthlyBudget
+
+PushGateway <|.. FcmApnsPushSender
+
+AppUser *-- Account
+AppUser *-- MonthlyBudget
+Category *-- CategoryRule
+MonthlyBudget *-- Notification
+Account "1" -- "0..*" Transaction
+Account "1" -- "0..*" RecurringPayment
+Category "0..1" -- "0..*" Transaction
+
+@enduml

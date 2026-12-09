@@ -1,0 +1,58 @@
+@startuml components
+' Диаграмма компонентов системы «Трекер финансов» (рисунок В.1 отчёта ЛР6)
+' SDD: представления VIEW-CTX, VIEW-COMP, VIEW-LOG, VIEW-INTF; ADR-001, ADR-002, ADR-004
+
+skinparam monochrome true
+skinparam componentStyle uml2
+skinparam shadowing false
+skinparam defaultFontName "Times New Roman"
+skinparam BackgroundColor white
+skinparam linetype ortho
+left to right direction
+
+interface "UI авторизации" as ui_auth
+interface "UI финансов" as ui_main
+
+component "Клиентский интерфейс\nDesktop (JavaFX 21) / Android (Compose) / iOS (SwiftUI)" <<subsystem>> as client_ui {
+  component "Auth UI\n(desktop, android, ios)\nВход, регистрация, JWT, PIN" as auth_ui
+  component "Main Finance App\n(desktop, android, ios)\nСчета, операции, категории,\nлимит бюджета %, отчёты" as main_ui
+}
+
+component "Прикладная логика\nFinanceTrackerBackend (Spring Boot 3 / Java 17)" <<subsystem>> as backend {
+  component "Auth / Users\nAuthController, AuthService,\nUserRepository" as auth_users
+  component "Accounts / Transactions / Categorization /\nBudget / Recurring / Reports\nTransactionController, BudgetController,\nTransactionService, CategoryMatcher,\nBudgetLimitService, BudgetPolicy,\nReportQueryService, RecurringPaymentService,\nRepositories" as core_logic
+  component "Notifications / Push Adapter\nBudgetNotificationService,\nPushGateway, FcmApnsPushSender" as push_adapter
+
+  interface PushGateway as i_push_gw
+  i_push_gw - push_adapter
+  core_logic ..( i_push_gw : вызов\nPushGateway
+}
+
+component "PostgreSQL 16\nсхема financetracker" as pg
+component "Служба Push ОС\n(FCM / APNs)" <<external>> as os_push
+
+interface "HTTPS / REST\nIAuth" as i_auth
+interface "HTTPS / REST\nITransactions / IBudget" as i_core
+interface "SQL / JDBC" as i_sql_auth
+interface "SQL / JDBC" as i_sql_core
+interface "FCM / APNs\nHTTPS" as i_push_ext
+
+ui_auth - auth_ui
+ui_main - main_ui
+
+i_auth - auth_users
+auth_ui ..( i_auth
+
+i_core - core_logic
+main_ui ..( i_core
+
+i_sql_auth - pg
+auth_users ..( i_sql_auth
+
+i_sql_core - pg
+core_logic ..( i_sql_core
+
+i_push_ext - os_push
+push_adapter ..( i_push_ext
+
+@enduml
