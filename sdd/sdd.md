@@ -2,13 +2,13 @@
 
 Для системы «Трекер финансов» (Desktop, Android и iOS)
 
-Версия 1.1 
+Версия 1.2 (обновлено по итогам лабораторных работ №5 и №6)
 
 Подготовил(а): Архитектор системы Романчук Георгий Александрович
 
 Организация: Кафедра ЭВМ, БГУИР
 
-Дата: 25.11.2026
+Дата: 26.11.2026
 
 Стандарт: IEEE 1016-2009 / ISO/IEC/IEEE 42010:2011 / OMG UML 2.5
 
@@ -73,17 +73,20 @@
 | JWT | JSON Web Token — цифровой токен авторизации стандарта RFC 7519 |
 | ORM | Object-Relational Mapping (Hibernate / Spring Data JPA) |
 | ACID | Набор свойств транзакции: Atomicity, Consistency, Isolation, Durability |
+| Порт (UML) | Точка взаимодействия компонента или подсистемы с внешним окружением (границы подсистем `Клиентский интерфейс`, `Прикладная логика` и внешних систем) |
+| Артефакт и манифестация | Физический файл сборки (`*.jar`, `*.apk/*.ipa`, схема БД), реализующий логический компонент через связь `«manifest»` |
 
 ### 1.4 Ссылки {#14-references}
 1. IEEE Std 1016-2009: IEEE Standard for Information Technology — Systems Design — Software Design Descriptions.
 2. ISO/IEC/IEEE 42010:2011: Systems and software engineering — Architecture description.
 3. ISO/IEC 19505 (OMG UML 2.5): Unified Modeling Language Specification.
 4. SRS: «Трекер финансов», Спецификация требований к ПО (`/srs/srs.md`).
-5. ADR: Протоколы архитектурных решений (`/docs/decisions/`).
+5. ADR: Протоколы архитектурных решений (`/docs/decisions/0001..0004`).
 6. Артефакты динамического моделирования (ЛР5): Глоссарий (`/docs/lab5/glossary.md`), Дополнительные спецификации (`/docs/lab5/supplementary-specifications.md`), Модель вариантов использования (`/docs/lab5/use-cases.md`), UML-схемы (`/docs/lab5/uml/`).
+7. Артефакты статического моделирования (ЛР6): единая диаграмма классов, диаграммы компонентов и развёртывания (`/docs/lab6/uml/`), протокол [ADR-004](../docs/decisions/0004-uml-static-structure-models.md).
 
 ### 1.5 Обзор документа {#15-document-overview}
-Раздел 2 описывает ключевые задачи стейкхолдеров и перечень выбранных точек зрения. Раздел 3 содержит детальные проектные представления (Views 3.1–3.15) с диаграммами и спецификациями, включая поведенческие UML-модели из лабораторной работы №5. Раздел 4 содержит сводку архитектурных решений MADR. Раздел 5 содержит матрицы трассируемости к требованиям SRS и прецедентам `UC-01`–`UC-10`.
+Раздел 2 описывает ключевые задачи стейкхолдеров и перечень выбранных точек зрения. Раздел 3 содержит детальные проектные представления (Views 3.1–3.15), детализированные поведенческими (ЛР5) и структурными (ЛР6) UML-моделями. Раздел 4 содержит сводку архитектурных решений MADR (`ADR-001`–`ADR-004`). Раздел 5 содержит матрицы трассируемости к требованиям SRS, прецедентам `UC-01`–`UC-10` и моделям ЛР6.
 
 ---
 
@@ -158,7 +161,8 @@ graph TD
 - **ID:** VIEW-COMP-001
 - **Viewpoint:** Composition
 - **Адресуемые требования SRS:** REQ-MAINT-001-3, REQ-REUSE-001-2, CON-06, CON-10
-- **Описание:** Модульная организация кодовой базы. Модуль `core-dto` шарится между бэкендом и десктопом, а также используется для автогенерации TypeScript/Swift/Kotlin моделей через OpenAPI Generator.
+- **UML-артефакт ЛР6:** `/docs/lab6/uml/components.drawio` (и `.puml`)
+- **Описание:** Модульная организация подсистем и интерфейсов системы «Трекер финансов». Модуль `contracts` (`finance-tracker-contracts`) шарится между бэкендом и десктопом, а для Android и iOS схемы DTO экспортируются через OpenAPI 3.0. На диаграмме компонентов (ЛР6) архитектура разделена на подсистему `«subsystem» Клиентский интерфейс` (`Auth UI`, `Main Finance App` для `desktop`, `android`, `ios`), подсистему `«subsystem» Прикладная логика` (`FinanceTrackerBackend`: `Auth / Users`, прикладное ядро `Accounts / Transactions / Categorization / Budget / Recurring / Reports` и `Notifications / Push Adapter`), а также внешние системы `PostgreSQL 16` (`SQL / JDBC`) и `«external» Служба Push ОС` (`FCM / APNs HTTPS`). Взаимодействие между подсистемами оформлено через граничные порты и сборочные соединители `HTTPS / REST IAuth`, `HTTPS / REST ITransactions / IBudget` и внутренний вызов `PushGateway`.
 
 ```mermaid
 graph LR
@@ -182,10 +186,12 @@ graph LR
 - **ID:** VIEW-LOG-001
 - **Viewpoint:** Logical
 - **Адресуемые требования SRS:** REQ-MAINT-001-3, REQ-INT-006-3, CON-06
-- **Описание:** Бэкенд строго разделен на три слоя:
-  1. **Presentation / Web Layer:** REST Контроллеры (`AuthController`, `AccountController`, `TransactionController`, `BudgetController`, `RecurringPaymentController`, `ReportController`). Принимают DTO, валидируют входные параметры (`@Valid`), возвращают `ResponseEntity<ApiResponse<T>>`.
-  2. **Service / Domain Layer:** Сервисы с бизнес-логикой (`AccountService`, `TransactionService`, `CategoryMatcher`, `BudgetLimitService`, `BudgetNotificationService`, `RecurringPaymentService`, `CategoryService`, `ReportService`). Выполняют расчеты в `BigDecimal`, управляют транзакциями (`@Transactional`).
-  3. **Data Access / Persistence Layer:** Интерфейсы `JpaRepository` (`AccountRepository`, `TransactionRepository`, `MonthlyBudgetRepository`, `RecurringPaymentRepository`, `CategoryRepository`).
+- **UML-артефакт ЛР6:** `/docs/lab6/uml/class-diagram.drawio` (и `.puml`) — единая слоистая диаграмма классов и связей
+- **Описание:** По итогам ЛР6 логическое представление формализовано единой статической диаграммой классов (`class-diagram`), объединяющей все уровни архитектуры:
+  1. **Уровень контроллеров и запросов:** `AuthController`, `TransactionController`, `ReportQueryService`, `BudgetController`.
+  2. **Прикладные сервисы:** `AuthService`, `TransactionService`, `CategoryMatcher`, `BudgetLimitService`, `BudgetNotificationService` и фоновый планировщик `RecurringPaymentService`.
+  3. **Слой данных, политики и внешнего шлюза:** репозитории `UserRepository`, `TransactionRepository`, `CategoryRepository`, независимый вычислитель порогов `BudgetPolicy` и интерфейс `«interface» PushGateway` с реализацией `FcmApnsPushSender`.
+  4. **Сущности предметной области и связи:** `AppUser`, `Account`, `Transaction`, `Category`, `CategoryRule`, `MonthlyBudget`, `RecurringPayment`, `Notification` с отношениями композиции (`AppUser ◆ Account/MonthlyBudget`, `Category ◆ CategoryRule`, `MonthlyBudget ◆ Notification`) и ассоциациями с кратностями (`Account 1 — 0..* Transaction`, `Account 1 — 0..* RecurringPayment`, `Category 0..1 — 0..* Transaction`).
 
 ```mermaid
 classDiagram
@@ -378,9 +384,31 @@ CREATE TABLE recurring_payment (
     active BOOLEAN NOT NULL DEFAULT TRUE
 );
 
+-- Правила автокатегоризации по подстрокам (UC-10, REQ-FUNC-011)
+CREATE TABLE category_rule (
+    id BIGSERIAL PRIMARY KEY,
+    user_id BIGINT NOT NULL REFERENCES app_user(id) ON DELETE CASCADE,
+    category_id BIGINT NOT NULL REFERENCES category(id),
+    keyword VARCHAR(100) NOT NULL,
+    priority INT NOT NULL DEFAULT 0
+);
+
+-- Журнал пороговых уведомлений о лимите (UC-08, REQ-FUNC-014)
+CREATE TABLE budget_notification (
+    id BIGSERIAL PRIMARY KEY,
+    user_id BIGINT NOT NULL REFERENCES app_user(id) ON DELETE CASCADE,
+    budget_id BIGINT REFERENCES monthly_budget(id) ON DELETE SET NULL,
+    kind VARCHAR(30) NOT NULL, -- BUDGET_WARNING_80, BUDGET_EXCEEDED_100
+    title VARCHAR(150) NOT NULL,
+    text TEXT NOT NULL,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    delivered_at TIMESTAMP WITH TIME ZONE
+);
+
 CREATE INDEX idx_transaction_user_date ON transaction(user_id, date);
 CREATE INDEX idx_account_user ON account(user_id);
 CREATE INDEX idx_recurring_active ON recurring_payment(active, last_executed_date);
+CREATE INDEX idx_category_rule_user ON category_rule(user_id, priority);
 ```
 
 ---
@@ -568,7 +596,8 @@ stateDiagram-v2
 - **ID:** VIEW-DPL-001
 - **Viewpoint:** Deployment
 - **Адресуемые требования SRS:** REQ-INST-002, REQ-SEC-008
-- **Описание:** Декларативная спецификация `docker-compose.yml` для автоматизированного запуска серверного стека:
+- **UML-артефакт ЛР6:** `/docs/lab6/uml/deployment.drawio` (и `.puml`)
+- **Описание:** Физическая топология развёртывания включает четыре узла `«device»`: *Настольный ПК* (`JVM 21 / JavaFX 21` → `finance-tracker-desktop.jar`), *Смартфон пользователя* (`Android / iOS` → `finance-tracker.apk / .ipa`), *Сервер приложения* (`Java 17 / Spring Boot 3` → составной артефакт `finance-tracker-backend.jar` с папками `BOOT-INF/classes` и `BOOT-INF/lib`, связанный отношением `«manifest»` с подсистемой `«subsystem» FinanceTrackerBackend`) и *Сервер базы данных* (`PostgreSQL 16` → `Схема базы financetracker`), соединённые каналами `HTTPS` и `JDBC`. Декларативная контейнерная спецификация `docker-compose.yml` приведена ниже:
 
 ```yaml
 version: '3.8'
@@ -644,6 +673,7 @@ volumes:
 | **ADR-001** | Выбор графического фреймворка JavaFX для настольного клиента | proposed | REQ-PORT-001, CON-02, REQ-FUNC-015..017 |
 | **ADR-002** | Трёхзвенная архитектура и хранение данных в удалённой СУБД PostgreSQL | proposed | REQ-DIST-002, REQ-INT-006, CON-03, REQ-SEC-008 |
 | **ADR-003** | Модель месячного лимита расходов в процентах от дохода | proposed | REQ-FUNC-012..014, CON-08, REQ-INT-004 |
+| **ADR-004** | Моделирование статической структуры системы «Трекер финансов» на языке UML 2.5 | proposed | REQ-MAINT-001, REQ-DIST-002, REQ-INST-001 |
 
 Полные тексты протоколов решений приведены в каталоге `/docs/decisions/`.
 
@@ -651,21 +681,21 @@ volumes:
 
 ## 5. Приложения {#5-appendixes}
 
-### Матрица трассируемости «Требования SRS -> Проектные представления SDD -> Модели UML (ЛР5)»
+### Матрица трассируемости «Требования SRS -> Проектные представления SDD -> Модели UML (ЛР5–ЛР6)»
 
-| ID требования SRS | Наименование требования | Проектное представление SDD | Прецеденты / диаграммы ЛР5 |
-|-------------------|-------------------------|-----------------------------|----------------------------|
-| REQ-INT-001-3 | Навигация Desktop/Android/iOS | VIEW-CTX-001, VIEW-COMP-001 | `UC-01`–`UC-06` |
-| REQ-INT-006-3 | Безопасность PostgreSQL | VIEW-PHY-001, VIEW-INF-001 | Доп. спецификации FURPS+ |
-| REQ-INT-008-3 | Единый REST API v1 | VIEW-INTF-001, VIEW-SEQ-001 | Sequence (`UC-03, UC-09, UC-08`) |
-| REQ-FUNC-002 | Расчет балансов в BigDecimal | VIEW-LOG-001, VIEW-INF-001 | `UC-03`, `UC-05`, `UC-09` |
-| REQ-FUNC-007 | Межсчётные переводы | VIEW-LOG-001, VIEW-INTF-001 | `UC-05` |
-| REQ-FUNC-008 | Регулярные платежи по расписанию | VIEW-LOG-001, VIEW-INF-001, VIEW-BHV-001 | `UC-07`, Activity Diagram |
-| REQ-FUNC-011 | Автокатегоризация по ключевым словам | VIEW-LOG-001, VIEW-SEQ-001 | `UC-10`, Sequence Diagram |
-| REQ-FUNC-012-3 | Лимит в % от дохода | VIEW-ALG-001, VIEW-SEQ-001, VIEW-INF-001 | `UC-04`, `UC-09`, State Machine |
-| REQ-FUNC-013-3 | Светофорная индикация лимита | VIEW-ALG-001, VIEW-STAT-001 | State Machine (`state-monthly-budget`) |
-| REQ-FUNC-014 | Push-уведомления о порогах 80%/100% | VIEW-LOG-001, VIEW-ALG-001, VIEW-SEQ-001 | `UC-08`, Sequence & Activity |
-| REQ-FUNC-026-2 | Синхронизация между устройствами | VIEW-CTX-001, VIEW-CONC-001 | Глоссарий, FURPS+ |
-| REQ-SEC-002 | Быстрая разблокировка (PIN / биометрия) | VIEW-INTF-001 | `UC-02` (альтернативный поток А1) |
-| REQ-DIST-002 | Трёхзвенная архитектура | VIEW-CTX-001, VIEW-PHY-001 | Use Case (`use-case.drawio`) |
-| REQ-PORT-001-3 | Поддержка Desktop, Android, iOS | VIEW-CTX-001, VIEW-COMP-001, VIEW-DEP-001 | Доп. спецификации FURPS+ |
+| ID требования SRS | Наименование требования | Проектное представление SDD | Модели UML (ЛР5 и ЛР6) |
+|-------------------|-------------------------|-----------------------------|------------------------|
+| REQ-INT-001-3 | Навигация Desktop/Android/iOS | VIEW-CTX-001, VIEW-COMP-001 | `UC-01`–`UC-06`; подсистема `Клиентский интерфейс` (`Auth UI`, `Main Finance App` для `desktop`, `android`, `ios`) |
+| REQ-INT-006-3 | Безопасность PostgreSQL | VIEW-PHY-001, VIEW-INF-001 | Интерфейс `SQL / JDBC`, `PostgreSQL 16` (`components`), `Сервер базы данных` / `PostgreSQL 16` (`deployment`) |
+| REQ-INT-008-3 | Единый REST API v1 | VIEW-INTF-001, VIEW-SEQ-001 | Sequence (`UC-03, UC-09, UC-08`); интерфейсы `HTTPS / REST IAuth`, `ITransactions / IBudget` (`components`), `TransactionController` |
+| REQ-FUNC-002 | Расчет балансов в BigDecimal | VIEW-LOG-001, VIEW-INF-001 | `Account`, `Transaction`, `TransactionService`, компонент ядра `Accounts / Transactions / ...` |
+| REQ-FUNC-007 | Межсчётные переводы | VIEW-LOG-001, VIEW-INTF-001 | `Transaction.targetAccountId`, `TransactionController.createTransfer()`, `TransactionService.transferBetweenAccounts()` |
+| REQ-FUNC-008 | Регулярные платежи по расписанию | VIEW-LOG-001, VIEW-INF-001, VIEW-BHV-001 | `RecurringPayment`, `RecurringPaymentService` (`class-diagram`), раздел `Recurring` ядра (`components`), Activity Diagram |
+| REQ-FUNC-011 | Автокатегоризация по ключевым словам | VIEW-LOG-001, VIEW-SEQ-001 | `CategoryRule`, `CategoryRepository`, `CategoryMatcher` (`class-diagram`), раздел `Categorization` ядра |
+| REQ-FUNC-012-3 | Лимит в % от дохода | VIEW-ALG-001, VIEW-SEQ-001, VIEW-INF-001 | `MonthlyBudget`, `BudgetController`, `BudgetLimitService`, State Machine |
+| REQ-FUNC-013-3 | Светофорная индикация лимита | VIEW-ALG-001, VIEW-STAT-001 | `BudgetStatus`, `BudgetPolicy`, `MonthlyBudget.lastNotifiedStatus`, State Machine |
+| REQ-FUNC-014 | Push-уведомления о порогах 80%/100% | VIEW-LOG-001, VIEW-ALG-001, VIEW-SEQ-001 | `Notification`, `BudgetNotificationService`, `PushGateway`, `FcmApnsPushSender`, `Notifications / Push Adapter` → `Служба Push ОС` (`components`) |
+| REQ-FUNC-026-2 | Синхронизация между устройствами | VIEW-CTX-001, VIEW-CONC-001 | `Account.version`, `Transaction.version`, `TransactionRepository.findActiveAccountForUpdate()` |
+| REQ-SEC-002 | Быстрая разблокировка (PIN / биометрия) | VIEW-INTF-001 | `AppUser.pinCodeHash`, `biometricEnabled` (`class-diagram`), `Auth UI` (`components`), `Смартфон пользователя` (`deployment`) |
+| REQ-DIST-002 | Трёхзвенная архитектура | VIEW-CTX-001, VIEW-PHY-001 | `components.drawio`, `deployment.drawio` (`Клиентский интерфейс` → `Прикладная логика` → `PostgreSQL 16`) |
+| REQ-PORT-001-3 | Поддержка Desktop, Android, iOS | VIEW-CTX-001, VIEW-COMP-001, VIEW-DEP-001 | Узлы `Настольный ПК` и `Смартфон пользователя` (`deployment`), `desktop, android, ios` в `Клиентский интерфейс` (`components`) |
